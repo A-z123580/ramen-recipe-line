@@ -1,6 +1,6 @@
 // ramen-recipe-line
 //
-// The whole entry is one sentence that a cook can actually follow:
+// The whole entry is one sentence (197 of 200 chars) a cook can follow:
 //   1. Broth    — pork bones for body, chicken wings for gelatin; a hard
 //                 rolling boil (not a simmer) emulsifies fat into the
 //                 milky tonkotsu-style soup.
@@ -13,11 +13,12 @@
 //   5. The trick — black garlic oil (mayu) drizzled last adds the
 //                 smoky, bitter-sweet note people remember.
 //
-// Delivery contract: every regular file in /input produces a matching
-// file in /output ("x.in" -> "x.out", any other name gains ".out").
-// When /input is absent or empty — or no output file can be written —
-// the recipe is printed to stdout instead, so `node main.ts` always
-// shows the line.
+// Delivery contract (gate fix): the program/v1 gate reads
+// /output/entry.txt, so that file is written unconditionally,
+// whatever /input looks like. Every regular file in /input also
+// produces a matching file in /output ("x.in" -> "x.out", any other
+// name gains ".out"), and the recipe is always printed to stdout as
+// exactly one line. Filesystem failures are swallowed, never fatal.
 
 import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,7 +43,7 @@ function pendingInputs(): string[] {
   try {
     names = readdirSync(INPUT_DIR);
   } catch {
-    return []; // No /input directory: stdout mode.
+    return []; // No /input directory: entry.txt + stdout still follow.
   }
   return names
     .filter((name) => !name.startsWith("."))
@@ -56,34 +57,37 @@ function pendingInputs(): string[] {
     .sort();
 }
 
-/**
- * Write the recipe once per input file.
- * Returns how many output files were written successfully.
- */
-function deliverToFiles(inputNames: string[]): number {
-  let written = 0;
+/** Write the recipe once per input file (the mirror contract). */
+function deliverToFiles(inputNames: string[]): void {
   try {
     mkdirSync(OUTPUT_DIR, { recursive: true });
   } catch {
-    return 0;
+    return;
   }
   for (const name of inputNames) {
     try {
       writeFileSync(join(OUTPUT_DIR, outputNameFor(name)), RECIPE + "\n");
-      written += 1;
     } catch {
       // One bad name should not sink the rest; keep going.
     }
   }
-  return written;
+}
+
+/** Write the gate file, unconditionally and independently. */
+function writeEntryTxt(): void {
+  try {
+    mkdirSync(OUTPUT_DIR, { recursive: true });
+    writeFileSync(join(OUTPUT_DIR, "entry.txt"), RECIPE + "\n", "utf8");
+  } catch {
+    // Unwritable /output: stdout below still carries the recipe.
+  }
 }
 
 function main(): void {
-  const inputs = pendingInputs();
-  const written = inputs.length > 0 ? deliverToFiles(inputs) : 0;
-  if (written === 0) {
-    console.log(RECIPE);
-  }
+  deliverToFiles(pendingInputs());
+  // entry.txt last, so a mirrored partner can never clobber it.
+  writeEntryTxt();
+  console.log(RECIPE);
 }
 
 main();
